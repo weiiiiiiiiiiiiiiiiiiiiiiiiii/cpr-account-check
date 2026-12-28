@@ -1,20 +1,23 @@
 //! 可选的插件侧异步传输与会话辅助；SDK 不启动网关服务
 
+mod backup;
 mod data;
 mod frame;
 mod http;
 mod keys;
 mod middleware;
+mod pending_read;
 mod plugin;
-mod read;
 mod resources;
 mod session;
 mod upstream_adapter;
+mod usage;
 
 use crate::{ErrorCode, PluginFault};
 use serde::{Serialize, de::DeserializeOwned};
 
-pub use frame::{EncodedFrame, read_frame, validate_frame, write_frame};
+pub use backup::BackupArchive;
+pub use frame::{EncodedFrame, FrameBudget, read_frame, validate_frame, write_frame};
 pub use http::{HostHttpBody, HostHttpResponse};
 pub use middleware::{
     HttpBody, HttpCall, HttpFrame, HttpNext, HttpRequest, HttpResponse, MiddlewareBody,
@@ -33,6 +36,7 @@ pub use session::{
     ResponseStream, SessionConfig, SessionError, StreamSender,
 };
 pub use upstream_adapter::{UpstreamWebSocket, UpstreamWebSocketUpgrade};
+pub use usage::UsageReader;
 
 async fn payload_call<T: Serialize, R: DeserializeOwned>(
     host: &HostClient,

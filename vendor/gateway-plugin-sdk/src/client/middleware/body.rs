@@ -10,13 +10,14 @@ use crate::{
         MiddlewareBodyFactsResult, MiddlewareBodyFrame, MiddlewareBodyFraming,
         MiddlewareBodyHandle, MiddlewareBodyRead, MiddlewareBodyReadResult, MiddlewareResponseBody,
     },
+    call::model::MAX_EXECUTION_PAYLOAD_BYTES,
 };
 
 use super::super::session::{
     HostClient, PullResponseFuture, PullResponseStream, ResponseStream, SessionError, StreamSender,
 };
 use super::invalid_input;
-use crate::client::read::PendingRead;
+use crate::client::pending_read::PendingRead;
 
 const MAXIMUM_MAPPED_FRAMES_PER_SOURCE: usize = 64;
 const MAXIMUM_MAPPED_BYTES_PER_SOURCE: usize = 8 * 1024 * 1024;
@@ -252,8 +253,7 @@ async fn read_frame(
     include_facts: bool,
     last_source_id: u64,
 ) -> Result<Option<MiddlewareBodyFrame>, PluginFault> {
-    let maximum_bytes =
-        u32::try_from(host.maximum_stream_chunk_bytes()).map_err(|_| invalid_input())?;
+    let maximum_bytes = u32::try_from(MAX_EXECUTION_PAYLOAD_BYTES).map_err(|_| invalid_input())?;
     let reply = host
         .call(
             BODY_READ_METHOD,
@@ -269,6 +269,7 @@ async fn read_frame(
     let result: MiddlewareBodyReadResult =
         serde_json::from_value(reply.result).map_err(|_| invalid_input())?;
     if result.framing != body.framing
+        || reply.payload.len() > MAX_EXECUTION_PAYLOAD_BYTES
         || (result.eof && result.source_id != 0)
         || (!result.eof && (result.source_id == 0 || result.source_id <= last_source_id))
     {

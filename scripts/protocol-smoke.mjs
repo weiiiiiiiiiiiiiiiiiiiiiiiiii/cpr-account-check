@@ -18,7 +18,7 @@ if (binary.startsWith('tcp:')) {
   exited = once(child, 'exit');
 }
 child.stderr.on('data', data => process.stderr.write(data));
-const handshake = { protocol_version: 7, artifact_sha256: 'a'.repeat(64), plugin_id: 'account-lab.cognition-check', instance_id: 'test-instance', generation: 1, incarnation: 'test-incarnation', contributes: { management: { id: 'account-lab.cognition-check.management', version: 2, stages: ['management'], inputFormats: [], outputFormats: [] } } };
+const handshake = { protocol_version: 9, artifact_sha256: 'a'.repeat(64), plugin_id: 'account-lab.cognition-check', instance_id: 'test-instance', generation: 1, incarnation: 'test-incarnation', configuration: {}, contributes: { management: { id: 'account-lab.cognition-check.management', version: 2, stages: ['management'], inputFormats: [], outputFormats: [] } } };
 const pending = new Map();
 const state = new Map();
 const executions = new Map();
@@ -32,18 +32,21 @@ const accounts = [
   { account_id: 'a3', provider_id: 'openai', name: 'Disabled', email: null, enabled: false, group_ids: [], updated_at_ms: 0 },
 ];
 
-// 协议 v7 沿用 v6 帧布局：业务 JSON（调用参数、结果、握手配置）放在帧载荷前缀，控制元数据只带长度
+// 协议 v9 帧头只描述控制信息与分段长度，握手、调用上下文、业务 JSON 和错误对象均放在载荷前缀
 // Ready 携带按阶段声明的调用预算；父调用等待回调时插件先发 suspend，唤醒后发 resume，宿主授权后回 resumed
-function frame(message, payload = Buffer.alloc(0), data = undefined) {
+function frame(message, payload = Buffer.alloc(0), data = undefined, context = undefined) {
+  const contextBytes = context === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(context));
   const dataBytes = data === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(data));
-  const metadata = dataBytes.length === 0 ? message : { ...message, data_bytes: dataBytes.length };
+  const metadata = { ...message };
+  if (context !== undefined) metadata.context_bytes = contextBytes.length;
+  if (data !== undefined) metadata.data_bytes = dataBytes.length;
   const metadataBytes = Buffer.from(JSON.stringify(metadata));
   assert.ok(metadataBytes.length <= 64 * 1024, 'Protocol metadata exceeds SDK frame limit');
-  const length = dataBytes.length + payload.length;
+  const length = contextBytes.length + dataBytes.length + payload.length;
   const header = Buffer.alloc(12); header.writeUInt32BE(metadataBytes.length); header.writeBigUInt64BE(BigInt(length), 4);
-  child.stdin.write(Buffer.concat([header, metadataBytes, dataBytes, payload]));
+  child.stdin.write(Buffer.concat([header, metadataBytes, contextBytes, dataBytes, payload]));
 }
-function error(id, code, message) { frame({ type: 'error', id, error: { code, message, send_state: 'not_sent' } }) }
+function error(id, code, message) { frame({ type: 'error', id }, Buffer.alloc(0), { code, send_state: 'not_sent', http_status: null, message }); }
 function result(id, value, payload = Buffer.alloc(0)) { frame({ type: 'result', id }, payload, value); }
 function batch(answer, reason = 'stop') {
   const metadata = Buffer.from(JSON.stringify({ facts: [{ type: 'text_delta', index: 0, text: answer }, { type: 'completed', id: 'response-1', model: 'test-model', reason }] }));
@@ -118,7 +121,7 @@ function call(method, params, payload = Buffer.alloc(0), stage = 'management', t
   const id = next; next += 2;
   const promise = new Promise(resolve => pending.set(id, resolve));
   const context = { call_id: id, instance_id: handshake.instance_id, generation: 1, incarnation: handshake.incarnation, stage, timeout_ms: timeout, resource_stream: false, resource_scope_id: `scope-${id}` };
-  frame({ type: 'call', id, method, context }, payload, params);
+  frame({ type: 'call', id, method }, payload, params, context);
   return { id, promise };
 }
 async function api(path, body, timeout) {
@@ -132,9 +135,9 @@ function input(mode, accountId = 'a1', rule = 'exact') {
 }
 const watchdog = setTimeout(() => { console.error('Protocol test timed out'); child.kill(); process.exitCode = 1 }, 35000);
 try {
-  frame({ type: 'hello', handshake }, Buffer.alloc(0), {});
+  frame({ type: 'hello' }, Buffer.alloc(0), handshake);
   const readyMessage = await readyPromise;
-  assert.equal(readyMessage.protocol_version, 7);
+  assert.equal(readyMessage.protocol_version, 9);
   assert.deepEqual(readyMessage.call_budgets, {});
   const registration = await call('plugin.register', {}, Buffer.alloc(0), 'registration').promise;
   assert.equal(registration.data.contributes.management.version, 2);
@@ -192,7 +195,7 @@ try {
   assert.ok(state.size <= 102);
   assert.equal(bounded[0].input.probe.id, 'long');
   assert.equal(faults.length, 0);
-  console.log('PASS: protocol v7 handshake, registration (management v2), pagination, settings conflict, account pinning, grading, call errors, history merge, duplicate prevention, timeout close, cancellation recovery, history capacity');
+  console.log('PASS: protocol v9 handshake, registration (management v2), pagination, settings conflict, account pinning, grading, call errors, history merge, duplicate prevention, timeout close, cancellation recovery, history capacity');
 } finally {
   clearTimeout(watchdog);
   frame({ type: 'shutdown' });

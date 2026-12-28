@@ -2,7 +2,7 @@
 
 use super::super::session::{CallCancellation, CallReply, HostClient, PluginCall, SessionError};
 use super::{MiddlewareInput, MiddlewareOutput, invalid_input};
-use crate::client::{HostReply, read::PendingRead};
+use crate::client::{HostReply, pending_read::PendingRead};
 use crate::{
     CallContext, ErrorCode, PluginFault, Stage,
     call::middleware::{
@@ -48,7 +48,7 @@ impl WebSocketPayload {
                         BODY_READ_METHOD,
                         serde_json::to_value(MiddlewareBodyRead {
                             handle,
-                            maximum_bytes: u32::try_from(host.maximum_stream_chunk_bytes())
+                            maximum_bytes: u32::try_from(wire::BODY_CHUNK_BYTES)
                                 .map_err(|_| SessionError::Protocol)?,
                         })
                         .map_err(|_| SessionError::Protocol)?,
@@ -60,6 +60,9 @@ impl WebSocketPayload {
             .await
             .map_err(SessionError::into_plugin_fault)?;
         let read: wire::Read = serde_json::from_value(reply.result).map_err(|_| invalid_input())?;
+        if reply.payload.len() > wire::BODY_CHUNK_BYTES {
+            return Err(invalid_input());
+        }
         if read.eof {
             if !reply.payload.is_empty() {
                 return Err(invalid_input());

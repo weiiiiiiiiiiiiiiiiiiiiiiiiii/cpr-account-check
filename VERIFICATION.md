@@ -1,5 +1,18 @@
 # 交付校验
 
+## 0.1.8（已构建，待在 CPR 3.70.0 实例安装验证）
+
+校验日期：2026-12-28。本版适配 CPR `v3.70.0` 的插件 RPC 协议 v9 与管理端新主题变量。
+
+- 根因：CPR `v3.70.0` 的 `plugin-host-compatibility.json` 将 `protocol_versions` 由 `[7]` 升至 `[9]`（v3.69.0 仍为协议 v7，v8 与 v9 合并在 v3.70.0 正式版发布），SDK `message.rs` 的 `PROTOCOL_VERSION` 同步为 9。协议 v9 将帧头收敛为纯控制与分段长度（`FrameHeader`），`Hello` 握手、`Call` 的 `CallContext`、业务 JSON 与 `Error`/`End` 错误对象均迁入帧载荷前缀，流帧新增 `more` 字段以支持单事件跨片重组，且字节型 HTTP 头改用 Base64；宿主只接受协议 v9 且要求 `package.protocolVersion == handshake.protocol_version`，0.1.7 握手发送协议 7 因此无法加载。能力版本中 `scheduler` 升为 4、`model_catalog` 升为 2、`middleware` 升为 7，本插件依赖的 `management` 仍为 2、`manifest_schema_versions` 仍为 `[2]`、`plugin-api-deprecations.json` 为空。此外，CPR `v3.70.0` 的管理页桥接将主题变量前缀由 `--cp-*` 改为 `--z-*`（如 `--z-color-bg-container`、`--z-color-bg-layout`、`--z-color-text`、`--z-color-border`、`--z-color-primary`）。
+- 依据：SDK 固定版本更新为 CPR `v3.70.0`（提交 `e110812fe1b6726459ce709ec11e7cb4f59c9643`，工具链 Rust `1.99.1`）。v3.33.0→v3.70.0 的 SDK `src/` 更新至 82 个文件，新增 `header.rs`、`http/` 与分段编解码模块 `client/frame/*`，`Cargo.toml` 在 `io` 特性下新增 `bytes = "1.11.1"`、`tracing = "0.1.44"` 并为 `serde` 开启 `rc` 特性；插件使用的 `call/management.rs`、`call/model/*`、`AccountFacts`、`KeyListRequest`、`ModelListRequest`、`ModelExecuteRequest`、`ModelStreamReadRequest`、`ModelEventBatch` 与 `PluginBuilder`/`PluginSession` 均无破坏性签名变化，后端业务代码无需改动。
+- 已改：`vendor/gateway-plugin-sdk/src` 替换为 v3.70.0 源码（82 个文件），同步更新 `vendor/gateway-plugin-sdk/Cargo.toml` 与 `vendor/UPSTREAM.md`；`plugin.json` 版本升至 `0.1.8`、`engines` 调整为 `>=3.70.0, <4.0.0`；`backend/Cargo.toml`（含 `rust-version = "1.99.1"`）、`backend/Cargo.lock`、`frontend/package.json`、`frontend/package-lock.json`、`README.md` 同步版本与宿主范围；`frontend/src/style.css` 优先读取 CPR v3.70.0 注入的 `--z-color-*` 主题变量并保留 `--cp-*` 与静态色回退；`scripts/protocol-smoke.mjs` 升级为协议 v9 帧布局（`Hello`/`Call`/`Error` 载荷分段、`protocol_version: 9`）。
+- 已验证：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test --locked`（4 组）通过；前端 ESLint、`vue-tsc --noEmit`、Vite 生产构建通过；`scripts/runner-tests.mjs`（4 组）通过；协议冒烟测试对 Windows release 构建通过，覆盖协议 v9 握手、`Ready.call_budgets` 为空声明、挂起/恢复调度握手、management v2 注册、账号分页、设置冲突、账号锁定、判分、调用错误、历史合并、重复提交、超时关闭、取消恢复与历史上限。
+- 已构建：在 Rust `1.99.1` 便携工具链下通过 `cargo build --release --locked --target x86_64-unknown-linux-musl`（使用工具链自带 `rust-lld.exe`）交叉编译，`bin/plugin` 为 ELF64 x86-64、`ET_DYN` 静态可执行（无 `PT_INTERP`，3,324,208 字节，摘要 `c56c2fc3efd25434006044c95e574a116d76ce71a61a8c869a8ed6aadc6c4ba4`）。打包用 `cpr-plugin` 由 `.build/plugin-cli` 同步 v3.70.0 `backend/apps/plugin-cli/src/main.rs` 并链接同版 `vendor/gateway-plugin-sdk` 重建，写入协议 9。
+- 已校验：归档 `dist/account-lab.cognition-check-0.1.8-x86_64-unknown-linux-gnu.tar.gz`（1,368,115 字节）内 `plugin.json` 版本 0.1.8、`engines` 为 `>=3.70.0, <4.0.0`、`contributes.management.version` 为 2、`package.protocolVersion` 为 9、`package.target` 为 `linux/x86_64`；四个文件摘要与内容逐一匹配（`bin/plugin` `c56c2fc3…`、`web/app.css` `6f41009f…`、`web/app.js` `6551d5e5…`、`web/index.html` `17ab84fc…`）；整包 SHA-256 `39e42e45ed094cf5c3c05d51f6da0911f3b4cc123e963d9fd9690808ee0bb644` 与 `.sha256` 一致；`plugin.json` 为合法 UTF-8，显示名与描述完整。
+- 兼容窗口：协议 v9 自 CPR `v3.70.0` 起生效，本版不能用于 `v3.69.0` 及更早版本（那些版本要求协议 v7 或更低）；未升级到 3.70.0 的宿主请继续使用 `0.1.7`。
+- 未验证：未在真实 CPR 3.70.0 实例上安装本版本，未执行真实模型调用与页面主题实机检查；宿主升级后需确认插件状态可用，并从插件页面执行一次单账号测试。
+
 ## 0.1.7（已构建并发布，待宿主升级到 3.33.0 后安装验证）
 
 校验日期：2026-10-27。本版适配 CPR `v3.33.0` 的插件 RPC 协议 v7。

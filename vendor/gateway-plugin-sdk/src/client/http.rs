@@ -2,7 +2,7 @@
 
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::{HostClient, HostReply, SessionError, read::PendingRead};
+use super::{HostClient, HostReply, SessionError, pending_read::PendingRead};
 use crate::{
     ErrorCode, PluginFault,
     call::{
@@ -29,6 +29,29 @@ pub struct HostHttpBody {
 }
 
 impl HostClient {
+    /// 分页查询代理摘要，不读取连接地址或凭据
+    ///
+    /// # Errors
+    /// 查询参数无效或宿主读取失败时返回错误
+    pub async fn list_proxies(
+        &self,
+        query: wire::ProxyListRequest,
+    ) -> Result<wire::ProxyListResult, PluginFault> {
+        super::payload_call(self, wire::PROXIES_LIST, query).await
+    }
+
+    /// 使用指定代理的当前配置发送请求；代理不存在、禁用或连接失败时不回退直连
+    ///
+    /// # Errors
+    /// 代理不可用、期限或网络请求失败时返回错误
+    pub async fn proxy_http(
+        &self,
+        request: wire::ProxyHttpRequest,
+        body: Vec<u8>,
+    ) -> Result<HostHttpResponse, PluginFault> {
+        self.open_http(wire::PROXY_HTTP, request, body, false).await
+    }
+
     /// 使用受管 HTTP 发送请求；账号上游使用 [`Self::upstream_http`]
     ///
     /// # Errors
@@ -112,20 +135,12 @@ impl HostHttpBody {
         let Some(stream) = &self.stream else {
             return Ok(None);
         };
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Read {
-            eof: bool,
-            #[serde(default)]
-            trailers: Vec<(String, Vec<u8>)>,
-        }
-        let maximum_bytes = u32::try_from(self.host.maximum_stream_chunk_bytes().min(64 * 1024))
-            .map_err(|_| invalid())?;
         let reply = self
             .read
             .run(|| {
                 let host = self.host.clone();
-                let params = serde_json::json!({"stream": stream, "maximum_bytes": maximum_bytes});
+                let params =
+                    serde_json::json!({"stream": stream, "maximum_bytes": wire::HTTP_CHUNK_BYTES});
                 let method = if self.upstream {
                     upstream_adapter::HTTP_STREAM_READ
                 } else {
@@ -135,9 +150,10 @@ impl HostHttpBody {
             })
             .await
             .map_err(SessionError::into_plugin_fault)?;
-        let result: Read = serde_json::from_value(reply.result).map_err(|_| invalid())?;
+        let result: wire::HttpStreamReadResult =
+            serde_json::from_value(reply.result).map_err(|_| invalid())?;
         let payload = reply.payload;
-        if payload.len() > maximum_bytes as usize || (result.eof && !payload.is_empty()) {
+        if payload.len() > wire::HTTP_CHUNK_BYTES || (result.eof && !payload.is_empty()) {
             let _ = self.close().await;
             return Err(invalid());
         }

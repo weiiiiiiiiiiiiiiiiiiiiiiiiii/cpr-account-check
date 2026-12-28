@@ -1,8 +1,8 @@
 [package]
 name = "cpr-account-check"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.99.1"
 license = "Apache-2.0"
 publish = false
 
