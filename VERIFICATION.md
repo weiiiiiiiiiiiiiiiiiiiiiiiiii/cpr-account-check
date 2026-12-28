@@ -1,6 +1,6 @@
 # 交付校验
 
-## 0.1.8（已构建，待在 CPR 3.70.0 实例安装验证）
+## 0.1.8（已构建并发布，待在 CPR 3.70.0 实例安装验证）
 
 校验日期：2026-12-28。本版适配 CPR `v3.70.0` 的插件 RPC 协议 v9 与管理端新主题变量。
 
@@ -11,6 +11,7 @@
 - 已构建：在 Rust `1.99.1` 便携工具链下通过 `cargo build --release --locked --target x86_64-unknown-linux-musl`（使用工具链自带 `rust-lld.exe`）交叉编译，`bin/plugin` 为 ELF64 x86-64、`ET_DYN` 静态可执行（无 `PT_INTERP`，3,324,208 字节，摘要 `c56c2fc3efd25434006044c95e574a116d76ce71a61a8c869a8ed6aadc6c4ba4`）。打包用 `cpr-plugin` 由 `.build/plugin-cli` 同步 v3.70.0 `backend/apps/plugin-cli/src/main.rs` 并链接同版 `vendor/gateway-plugin-sdk` 重建，写入协议 9。
 - 已校验：归档 `dist/account-lab.cognition-check-0.1.8-x86_64-unknown-linux-gnu.tar.gz`（1,368,115 字节）内 `plugin.json` 版本 0.1.8、`engines` 为 `>=3.70.0, <4.0.0`、`contributes.management.version` 为 2、`package.protocolVersion` 为 9、`package.target` 为 `linux/x86_64`；四个文件摘要与内容逐一匹配（`bin/plugin` `c56c2fc3…`、`web/app.css` `6f41009f…`、`web/app.js` `6551d5e5…`、`web/index.html` `17ab84fc…`）；整包 SHA-256 `39e42e45ed094cf5c3c05d51f6da0911f3b4cc123e963d9fd9690808ee0bb644` 与 `.sha256` 一致；`plugin.json` 为合法 UTF-8，显示名与描述完整。
 - 兼容窗口：协议 v9 自 CPR `v3.70.0` 起生效，本版不能用于 `v3.69.0` 及更早版本（那些版本要求协议 v7 或更低）；未升级到 3.70.0 的宿主请继续使用 `0.1.7`。
+- 已发布：`v0.1.8` 标签（注解标签 `914a38b`，指向 `ab179e4`）与 GitHub Release <https://github.com/weiiiiiiiiiiiiiiiiiiiiiiiiii/cpr-account-check/releases/tag/v0.1.8>，含 `.tar.gz` 与 `.sha256`，已标记为 Latest；重新下载两份资产校验 SHA-256 仍与本地文件、GitHub 报告摘要及 `.sha256` 一致（整包 `39e42e45…0bb644`）；Release 标题为「v0.1.8 — 适配 CPR 3.70.0 协议 v9」，正文为正常 UTF-8 中文。
 - 未验证：未在真实 CPR 3.70.0 实例上安装本版本，未执行真实模型调用与页面主题实机检查；宿主升级后需确认插件状态可用，并从插件页面执行一次单账号测试。
 
 ## 0.1.7（已构建并发布，待宿主升级到 3.33.0 后安装验证）
